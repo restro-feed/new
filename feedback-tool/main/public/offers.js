@@ -3,12 +3,24 @@ import { doc, collection, getDoc, getDocs, setDoc, updateDoc, writeBatch, query,
 import { esc, istDay, istEnd } from "./common.js";
 
 const $ = id => document.getElementById(id);
-const NAMES = { birthday: "Birthday", anniversary: "Anniversary", festival: "Tyohaar" };
+const NAMES = { birthday: "Birthday", anniversary: "Anniversary", festival: "Tyohaar / Other" };
 // offers hamesha pehle (home) project mein, taaki storage badalne par purane link na tootein
 let ctx, list = null, found = null;
 export const types = () => (ctx.sheet()?.offers || Object.keys(NAMES)).filter(t => NAMES[t]);
 const date = t => t.toDate().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const live = o => o.expiry.toMillis() > Date.now();
+// birthday/anniversary offer mein tareekh nahi hoti: har customer ka link uske apne din tak chalta hai
+const live = o => !o.expiry || o.expiry.toMillis() > Date.now();
+const FIELD = { birthday: "dob", anniversary: "anniversary" };
+// aaj ya aage ka pehla din; 29 Feb wale ke liye saadharan saal mein 28 Feb
+export function nextDay(value, now = Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+  const today = istDay(now), md = value.slice(5);
+  for (let y = +today.slice(0, 4); ; y++) {
+    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+    const d = `${y}-${md === "02-29" && !leap ? "02-28" : md}`;
+    if (d >= today) return d;
+  }
+}
 
 async function all() {
   return list ||= (await getDocs(query(collection(ctx.home(), "offers"), orderBy("created", "desc"), limit(50)))).docs.map(d => ({ id: d.id, ...d.data() }));
@@ -26,12 +38,19 @@ const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const random = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => CHARS[b % 32]).join("");
 // ek customer ko ek offer ka ek hi link
 export async function linkFor(offer, person) {
-  const db = ctx.home(), sent = doc(db, "offers", offer, "sent", person.mobile);
+  const db = ctx.home(), o = (await all()).find(x => x.id === offer), field = FIELD[o.type];
+  let expiry = o.expiry, key = person.mobile;
+  if (field) {
+    const day = nextDay(person[field]);
+    if (!day) throw new Error(`Is customer ki ${o.type === "birthday" ? "birthday" : "anniversary"} ki tareekh nahi hai. Edit karke daaliye.`);
+    expiry = Timestamp.fromDate(istEnd(day)); key += "_" + day; // agle saal naya link
+  }
+  const sent = doc(db, "offers", offer, "sent", key);
   let token = (await getDoc(sent)).data()?.token;
   if (!token) {
     token = random(24);
     const b = writeBatch(db);
-    b.set(doc(db, "links", token), { offer, name: (person.name || "").slice(0, 80), code: random(6), used: false });
+    b.set(doc(db, "links", token), { offer, name: (person.name || "").slice(0, 80), code: random(6), used: false, expiry });
     b.set(sent, { token });
     await b.commit();
   }
@@ -58,7 +77,7 @@ async function photo(file) {
 export async function show() {
   try {
     const items = await all();
-    $("offerRows").innerHTML = items.map(o => `<tr><td>${esc(o.title)}</td><td>${NAMES[o.type]}</td><td>${esc(date(o.expiry))}</td>
+    $("offerRows").innerHTML = items.map(o => `<tr><td>${esc(o.title)}</td><td>${NAMES[o.type]}</td><td>${o.expiry ? esc(date(o.expiry)) : "Customer ke din tak"}</td>
       <td>${!live(o) ? "Expired" : `<button type="button" class="alt" data-id="${esc(o.id)}">${o.active ? "Bhejna band karein" : "Chalu karein"}</button>`}</td></tr>`).join("")
       || `<tr><td colspan="4">Abhi koi offer nahi.</td></tr>`;
   } catch (x) { $("offerMsg").textContent = x.code === "permission-denied" ? "Is restaurant ke Firebase mein naye rules publish kijiye." : "Could not load: " + x.message; }
@@ -68,13 +87,15 @@ export function init(context) {
   ctx = context; list = null;
   $("oType").innerHTML = types().map(t => `<option value="${t}">${NAMES[t]}</option>`).join("");
   $("oExpiry").min = istDay(Date.now());
+  const fields = () => { const fixed = $("oType").value === "festival"; $("expiryBox").classList.toggle("hide", !fixed); $("oExpiry").required = fixed; };
+  $("oType").onchange = fields; fields();
   $("offerForm").onsubmit = async e => {
     e.preventDefault(); const button = e.submitter; button.disabled = true; $("offerMsg").textContent = "Saving...";
     try {
       await setDoc(doc(collection(ctx.home(), "offers")), {
         type: $("oType").value, title: $("oTitle").value.trim(), note: $("oNote").value.trim(), terms: $("oTerms").value.trim(),
-        expiry: Timestamp.fromDate(istEnd($("oExpiry").value)), photo: await photo($("oPhoto").files[0]), active: true, created: serverTimestamp() });
-      $("offerForm").reset(); list = null; $("offerMsg").textContent = "Offer ban gaya."; await show();
+        expiry: $("oType").value === "festival" ? Timestamp.fromDate(istEnd($("oExpiry").value)) : null, photo: await photo($("oPhoto").files[0]), active: true, created: serverTimestamp() });
+      $("offerForm").reset(); fields(); list = null; $("offerMsg").textContent = "Offer ban gaya."; await show();
     } catch (x) { $("offerMsg").textContent = "Could not save: " + x.message; }
     button.disabled = false;
   };
@@ -94,7 +115,7 @@ export function init(context) {
       const link = d.data(), o = (await getDoc(doc(ctx.home(), "offers", link.offer))).data();
       const name = `${o.title}${o.note ? " (" + o.note + ")" : ""}, ${link.name || "guest"}.`;
       if (link.used) return result(`Ye code pehle hi use ho chuka hai: ${name}`);
-      if (!live(o)) return result(`Offer expire ho gaya: ${name}`);
+      if (!live({ expiry: link.expiry || o.expiry })) return result(`Offer expire ho gaya: ${name}`);
       found = d.ref; result(`Sahi code: ${name}`, true);
     } catch (x) { result("Check nahi ho saka: " + x.message); }
   };

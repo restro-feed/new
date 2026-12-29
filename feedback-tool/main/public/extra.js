@@ -206,16 +206,16 @@ export async function showSurprise() {
       const done = c[sent] === +on.slice(0, 4);
       const offer = active.find(o => o.type === text)?.id || "";
       return `<tr><td>${esc(c.name || "–")}<br><span class="muted">${esc(c.mobile)}</span></td><td>${label}</td><td>${esc(date)}</td>
-        <td>${done ? `<span class="badge Resolved">Sent</span> ` : ""}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/91${esc(c.mobile)}?text=${encodeURIComponent(msg)}" data-offer="${esc(offer)}" data-name="${esc(c.name)}" data-msg="${esc(msg)}" data-m="${esc(c.mobile)}" data-k="${sent}" data-y="${on.slice(0, 4)}">WhatsApp</a></td></tr>`;
+        <td>${done ? `<span class="badge Resolved">Sent</span> ` : ""}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/91${esc(c.mobile)}?text=${encodeURIComponent(msg)}" data-offer="${esc(offer)}" data-name="${esc(c.name)}" data-day="${esc(c[dayField])}" data-field="${dayField}" data-msg="${esc(msg)}" data-m="${esc(c.mobile)}" data-k="${sent}" data-y="${on.slice(0, 4)}">WhatsApp</a></td></tr>`;
     }).join("") || `<tr><td colspan="4">No birthdays or anniversaries in the next 7 days.</td></tr>`;
     $("surpriseMsg").textContent = syncError;
   } catch (x) { console.warn(x); $("surpriseMsg").textContent = syncError || "Could not load: " + x.message; }
 }
 function wireSurprise() {
   $("surpriseRows").onclick = async e => {
-    const { m, k, y, offer, name, msg } = e.target.dataset;
+    const { m, k, y, offer, name, msg, day, field } = e.target.dataset;
     if (!m) return;
-    if (offer) { e.preventDefault(); if (!await send(m, msg, offer, { mobile: m, name })) return; }
+    if (offer) { e.preventDefault(); if (!await send(m, msg, offer, { mobile: m, name, [field]: day })) return; }
     const cell = e.target.parentElement;
     if (!cell.querySelector(".badge")) cell.insertAdjacentHTML("afterbegin", `<span class="badge Resolved">Sent</span> `);
     try {

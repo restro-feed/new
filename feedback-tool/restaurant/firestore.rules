@@ -58,7 +58,7 @@ service cloud.firestore {
         && d.type in ['birthday','anniversary','festival']
         && d.title is string && d.title.size() > 0 && d.title.size() <= 80
         && d.note is string && d.note.size() <= 120 && d.terms is string && d.terms.size() <= 600
-        && d.expiry is timestamp && d.active == true
+        && (d.type == 'festival' ? d.expiry is timestamp : d.expiry == null) && d.active == true
         && d.photo is string && d.photo.size() <= 300000 && (d.photo == '' || d.photo.matches('data:image/jpeg;base64,.*'));
     }
     match /offers/{id} {
@@ -72,18 +72,24 @@ service cloud.firestore {
         allow read, create: if isOwner();
       }
     }
+    // tyohaar: offer wali tareekh. birthday/anniversary: customer ka din, ek saal ke andar
+    function linkExpiryOk(d) {
+      let o = get(/databases/$(database)/documents/offers/$(d.offer)).data;
+      return o.type == 'festival' ? d.expiry == o.expiry
+        : d.expiry is timestamp && d.expiry < request.time + duration.value(367, 'd');
+    }
     // customer ka apna link: lamba random naam jaanne wala hi khol sakta hai
     match /links/{token} {
       allow get: if true;
       allow list: if isOwner();
-      allow create: if isOwner() && request.resource.data.keys().hasOnly(['offer','name','code','used'])
+      allow create: if isOwner() && request.resource.data.keys().hasOnly(['offer','name','code','used','expiry'])
         && request.resource.data.used == false && request.resource.data.code.matches('[A-Z2-9]{6}')
-        && exists(/databases/$(database)/documents/offers/$(request.resource.data.offer));
+        && linkExpiryOk(request.resource.data);
       // code ek hi baar, aur expiry se pehle
       allow update: if isOwner() && resource.data.used == false && request.resource.data.used == true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used','usedAt'])
         && request.resource.data.usedAt == request.time
-        && request.time <= get(/databases/$(database)/documents/offers/$(resource.data.offer)).data.expiry;
+        && request.time <= resource.data.expiry;
     }
 
     // customers ki list aur uski jaankari: sirf restaurant owner

@@ -52,8 +52,8 @@
     <form id="offerForm" class="card" style="max-width:560px"><h2>Naya offer</h2>
       <label for="oType">Type</label><select id="oType"></select>
       <label for="oTitle">Offer</label><input id="oTitle" required maxlength="80" placeholder="Free dessert">
-      <label for="oNote">Shart</label><input id="oNote" maxlength="120" placeholder="500 rupaye se upar ke bill par">
-      <label for="oExpiry">Valid kab tak</label><input id="oExpiry" type="date" required>
+      <label for="oNote">Shart (optional)</label><input id="oNote" maxlength="120" placeholder="500 rupaye se upar ke bill par">
+      <div id="expiryBox"><label for="oExpiry">Valid kab tak</label><input id="oExpiry" type="date"></div>
       <label for="oTerms">Terms and conditions (har line mein ek)</label><textarea id="oTerms" rows="3" maxlength="600">Ek code ek hi baar chalega</textarea>
       <label for="oPhoto">Photo (optional)</label><input id="oPhoto" type="file" accept="image/*">
       <button class="full">Offer banayein</button></form>
