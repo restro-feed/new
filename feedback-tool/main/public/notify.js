@@ -76,4 +76,5 @@ export function init(db, projectId) {
     save(key, old && old.open === false ? null : { ...old, closedAt: Date.now() }); draw();
   };
   document.addEventListener("click", e => { if (!e.target.closest("#bell")) open(false); });
+  $("accBtn").addEventListener("click", () => open(false)); // dono menu ek saath na khulein
 }
