@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Aapka offer</title>
+<style>
+body{margin:0;background:#161616;color:#eee;font-family:system-ui,sans-serif;line-height:1.5;padding:16px}
+.card{max-width:400px;margin:0 auto;background:#202020;border:1px solid #383838;border-radius:20px;overflow:hidden;text-align:center;animation:up .6s cubic-bezier(.2,.8,.2,1) both}
+.hide{display:none!important}header{padding:18px}
+.badge{width:56px;height:56px;margin:0 auto 6px;border-radius:50%;background:#17301b;color:#57d163;display:grid;place-items:center;font-size:1.2rem;object-fit:cover}
+h1{font-size:1.2rem;margin:0}h2{font-size:1.7rem;margin:4px 0}
+#art{display:grid;place-items:center;height:190px;font-size:3.5rem}#art.birthday{background:linear-gradient(135deg,#6a2c70,#f08a5d)}
+#art.anniversary{background:linear-gradient(135deg,#7a1030,#e4677b)}#art.festival{background:linear-gradient(135deg,#8a4b00,#ffc13b)}
+#photo{width:100%;max-height:260px;object-fit:cover;display:block}
+.body{padding:18px 20px}.mut{color:#a5a5a5}
+.code{border:1px dashed #888;border-radius:10px;padding:12px;margin:16px 0;animation:pulse 2s ease-in-out 3}
+.code b{display:block;font:700 1.7rem ui-monospace,monospace;letter-spacing:.3em}
+.valid{color:#f08f8f}.terms{border-top:1px solid #383838;text-align:left;font-size:.88rem;padding-top:12px}.terms ol{margin:4px 0;padding-left:18px}
+footer{font-size:.75rem;color:#888;margin-top:14px}
+@keyframes up{from{opacity:0;transform:translateY(20px)}}@keyframes pulse{50%{transform:scale(1.03)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<p id="msg" style="text-align:center">Loading...</p>
+<main class="card hide" id="card">
+  <header><img id="logo" class="badge hide" alt=""><div id="initials" class="badge"></div><h1 id="biz"></h1></header>
+  <img id="photo" class="hide" alt=""><div id="art" class="hide" aria-hidden="true"></div>
+  <div class="body">
+    <p class="mut" id="hello"></p><h2 id="title"></h2><p id="note"></p>
+    <div class="code" id="codeBox"><span class="mut">Counter par ye code dikhayein</span><b id="code"></b></div>
+    <p class="valid" id="valid"></p>
+    <div class="terms mut" id="terms">Terms and conditions<ol id="termList"></ol></div>
+    <footer>Powered by RestoFeed</footer>
+  </div>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const $ = id => document.getElementById(id), q = new URLSearchParams(location.search);
+const GREET = { birthday: ["Happy birthday", "🎂"], anniversary: ["Happy anniversary", "💐"], festival: ["Khas aapke liye", "🎉"] };
+try {
+  const [p, k, o] = ["p", "k", "o"].map(x => q.get(x));
+  if (!p || !k || !o) throw new Error("bad link");
+  const db = getFirestore(initializeApp({ projectId: p, apiKey: k }));
+  const link = (await getDoc(doc(db, "links", o))).data();
+  if (!link) throw new Error("no link");
+  // storage badla ho to naam aur logo naye project mein hain
+  const route = (await getDoc(doc(db, "settings", "routing")).catch(() => null))?.data()?.config;
+  const at = route && route.projectId !== p ? getFirestore(initializeApp(route, "write")) : db;
+  const [offer, profile] = await Promise.all([getDoc(doc(db, "offers", link.offer)), getDoc(doc(at, "settings", "profile"))]);
+  const f = offer.data(), cfg = profile.data() || {}, [hello, icon] = GREET[f.type];
+  const name = cfg.businessName || "Restaurant";
+  $("biz").textContent = name; $("initials").textContent = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+  if (cfg.logo) { $("logo").src = cfg.logo; $("logo").classList.remove("hide"); $("initials").classList.add("hide"); }
+  if (f.photo) { $("photo").src = f.photo; $("photo").classList.remove("hide"); }
+  else { $("art").textContent = icon; $("art").className = f.type; }
+  $("hello").textContent = link.name ? `${hello}, ${link.name}` : hello;
+  $("title").textContent = f.title; $("note").textContent = f.note; $("code").textContent = link.code;
+  const till = f.expiry.toDate().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  const over = f.expiry.toMillis() < Date.now();
+  $("valid").textContent = link.used ? "Ye offer use ho chuka hai" : over ? `Ye offer ${till} ko khatam ho gaya` : `Valid: ${till} tak`;
+  $("codeBox").classList.toggle("hide", link.used || over);
+  const lines = f.terms.split("\n").map(s => s.trim()).filter(Boolean);
+  $("termList").append(...lines.map(t => Object.assign(document.createElement("li"), { textContent: t })));
+  $("terms").classList.toggle("hide", !lines.length);
+  $("msg").classList.add("hide"); $("card").classList.remove("hide");
+} catch (x) { console.warn(x); $("msg").textContent = "Ye offer link nahi khul saka. Internet check karein ya restaurant se poochein."; }
+</script></body></html>
