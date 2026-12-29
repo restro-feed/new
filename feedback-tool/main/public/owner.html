@@ -10,7 +10,7 @@
   <label for="pass">Password</label><input id="pass" type="password" required autocomplete="current-password">
   <p class="err" id="loginErr" role="alert"></p><button class="full">Log in</button></form>
 <div id="app" class="shell hide">
-  <nav><b>Admin</b><button class="on" id="navList">Restaurants</button><button id="add">Add restaurant</button><button id="navStore">Storage</button></nav>
+  <nav><b>Admin</b><button class="on" id="navList">Restaurants</button><button id="add">Add restaurant</button><button id="navStore">Storage</button><button id="navMsg">Messages</button></nav>
   <main class="main">
     <section id="listView"><h1>Restaurants</h1><div class="card scroll"><table><thead><tr><th>Restaurant</th><th>Owner</th><th>Phone</th><th>Plan</th><th>Ends</th><th>QR</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
     <form id="edit" class="card hide" style="max-width:600px">
@@ -62,6 +62,16 @@
         <p class="err" id="stMsg" role="alert"></p>
         <div class="acts"><button>Save</button><button type="button" class="alt" id="stNew">New</button><button type="button" class="danger hide" id="stDel">Delete</button></div>
       </form>
+    </section>
+    <section id="msgView" class="hide" style="max-width:600px"><h1>Messages</h1>
+      <form id="noticeForm" class="card">
+        <label for="nText">Message (password, bill ya niji baat na likhein)</label><textarea id="nText" rows="3" maxlength="300" required></textarea>
+        <label for="nTo">Kisko</label><select id="nTo"></select>
+        <label for="nKeep">Padhne ke baad kab hate</label><select id="nKeep"><option value="1">1 din</option><option value="3" selected>3 din</option><option value="7">7 din</option><option value="0">Na hate</option></select>
+        <label for="nUntil">Aakhri tareekh (optional)</label><input id="nUntil" type="date">
+        <p class="err" id="nMsg" role="alert"></p><button>Send</button>
+      </form>
+      <div class="card scroll"><table><thead><tr><th>Message</th><th>Kisko</th><th>Till</th><th></th></tr></thead><tbody id="noticeRows"></tbody></table></div>
     </section>
     <div id="stubBox" class="card hide" style="max-width:600px">
       <h2>QR folder file</h2><p class="muted" id="stubHelp"></p>

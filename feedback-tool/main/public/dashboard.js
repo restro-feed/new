@@ -6,6 +6,7 @@ import { STANDS, thumb, png } from "./stands.js";
 import { account } from "./header.js";
 import * as extra from "./extra.js";
 import * as offers from "./offers.js";
+import * as notify from "./notify.js";
 import { DEFAULTS, esc, istDay, istStart, istEnd, licenseEnd, isOpen, cleanPlace, cleanList, searchTerm } from "./common.js";
 
 const $ = id => document.getElementById(id);
@@ -93,7 +94,8 @@ async function start(user, pass) {
   $("offersNav").classList.toggle("hide", !offers.types().length);
   $("pinRow").classList.toggle("hide", !sheet?.hasPin);
   $("reportBox").classList.toggle("hide", !sheet?.report); $("rMonth").value = istDay(Date.now()).slice(0, 7);
-  fillSettings(); brand(); plan(); drawQr();
+  notify.init(home.db, config.projectId);
+  fillSettings(); brand(); plan(); drawQr(); alerts();
   if (missing.length) $("plan").textContent += ` Some older data could not be loaded (${missing.join(", ")}). Please contact your provider.`;
   const lives = [];
   src.forEach((s, i) => onSnapshot(doc(s.db, "stats", "lifetime"), snap => {
@@ -126,7 +128,7 @@ async function connectSources(email, pass) {
   ({ app, auth, db } = src[0]);
   return true;
 }
-const loadError = x => { console.error(x); $("plan").textContent = "Data could not load: " + x.message; };
+const loadError = x => { console.error(x); notify.set("data", "Data load nahi hua: " + x.message, "Data theek se load ho gaya ✅"); };
 
 function plan() {
   if (!license) return $("plan").textContent = "Plan details are missing. Please contact your provider.";
@@ -134,6 +136,15 @@ function plan() {
   const date = end ? end.toDate().toLocaleDateString("en-IN") : "";
   $("plan").textContent = !license.active || days <= 0 ? "Your plan is not active. Old data stays visible, but new feedback is closed."
     : (license.testMode ? `Trial: ${days} day(s) left (ends ${date}).` : `Plan active until ${date}.`) + (license.qrOn ? "" : " QR is turned off.");
+}
+// ghanti ki dikkatein: message ho to dikkat, null ho to sab theek
+function alerts() {
+  const end = license && licenseEnd(license), days = end ? Math.ceil((end.toMillis() - Date.now()) / 86400000) : 0;
+  const off = !license || !license.active || days <= 0;
+  notify.set("plan", off ? "Plan band hai. Naya feedback band hai." : days <= 7 ? `Plan ${days} din mein khatam hoga.` : null, "Plan theek ho gaya ✅");
+  notify.set("qr", license && !off && !license.qrOn ? "QR band hai." : null, "QR chalu ho gaya ✅");
+  notify.set("data", missing.length ? "Kuch purana data load nahi hua. Apne provider se baat karein." : null, "Data theek se load ho gaya ✅");
+  if (!sheet?.sheetUrl) notify.set("sheet", null, "Google Sheet ki dikkat khatam ✅");
 }
 function brand() {
   $("brandName").textContent = cfg.businessName;
@@ -160,7 +171,7 @@ async function sendToSheet(rows) {
 }
 async function syncSheet() {
   if (!sheet?.sheetUrl) return;
-  if (missing.length) return $("sheetMsg").textContent = "Google Sheet sync is paused until all data loads.";
+  if (missing.length) { notify.set("sheet", "Google Sheet sync ruka hai.", "Google Sheet sync theek ho gaya ✅"); return $("sheetMsg").textContent = "Google Sheet sync is paused until all data loads."; }
   if (syncing) { again = true; return; }
   syncing = true;
   try {
@@ -179,7 +190,9 @@ async function syncSheet() {
       last = out.last;
     }
     $("sheetMsg").textContent = `Google Sheet is up to date${count ? ` (${count} new)` : ""}.`;
-  } catch (x) { console.warn(x); $("sheetMsg").textContent = "Google Sheet sync failed: " + x.message; }
+    notify.set("sheet", null, "Google Sheet sync theek ho gaya ✅");
+  } catch (x) { console.warn(x); $("sheetMsg").textContent = "Google Sheet sync failed: " + x.message;
+    notify.set("sheet", "Google Sheet sync fail hua.", "Google Sheet sync theek ho gaya ✅"); }
   syncing = false;
   if (again) { again = false; syncSheet(); }
 }

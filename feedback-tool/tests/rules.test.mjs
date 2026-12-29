@@ -110,5 +110,8 @@ await t('admin adds storage', ok(setDoc(doc(boss,'storage/a'),{type:'sheet',key:
 await t('admin lists storage', ok(getDocs(collection(boss,'storage'))));
 await t('restaurant login cannot read storage', no(getDoc(doc(other,'storage/a'))));
 await t('public cannot read storage', no(getDoc(doc(mainEnv.unauthenticatedContext().firestore(),'storage/a'))));
+await t('admin sends notice', ok(setDoc(doc(boss,'notices/n'),{to:'all',text:'hi'})));
+await t('dashboard reads notice', ok(getDoc(doc(mainEnv.unauthenticatedContext().firestore(),'notices/n'))));
+await t('restaurant cannot write notice', no(setDoc(doc(other,'notices/n'),{text:'x'})));
 await mainEnv.cleanup();
 console.log('failures', fails); await env.cleanup(); process.exit(fails ? 1 : 0);

@@ -39,7 +39,7 @@ async function refresh() {
 }
 function view(name) {
   if (name === true) name = "edit"; if (!name) name = "list";
-  [["list", "listView", "navList"], ["edit", "edit", "add"], ["store", "storeView", "navStore"]].forEach(([n, box, nav]) => {
+  [["list", "listView", "navList"], ["edit", "edit", "add"], ["store", "storeView", "navStore"], ["msg", "msgView", "navMsg"]].forEach(([n, box, nav]) => {
     $(box).classList.toggle("hide", n !== name); $(nav).classList.toggle("on", n === name); });
   $("stubBox").classList.add("hide");
 }
@@ -335,4 +335,28 @@ $("stDel").onclick = async () => {
   if (!confirm("Remove this entry from the list? Data inside it is not deleted.")) return;
   try { await deleteDoc(doc(db, "storage", id)); await log("storage delete", id, item.label); await refresh(); drawStores(); openStore(null); }
   catch (x) { $("stMsg").textContent = "Could not delete: " + x.message; }
+};
+
+/* ---------- restaurants ko message ---------- */
+async function drawNotices() {
+  const s = await getDocs(collection(db, "notices"));
+  const who = to => to === "all" ? "Sab" : Object.values(list).find(r => r.webConfig.projectId === to)?.name || to;
+  $("noticeRows").innerHTML = s.docs.sort((a, b) => b.data().created.toMillis() - a.data().created.toMillis()).map(d => { const n = d.data();
+    return `<tr><td style="white-space:normal">${esc(n.text)}</td><td>${esc(who(n.to))}</td><td>${esc(dayOf(n.until) || "–")}</td><td><button type="button" class="danger" data-id="${esc(d.id)}">Delete</button></td></tr>`; }).join("")
+    || `<tr><td colspan="4">No messages.</td></tr>`;
+}
+const noticeError = x => $("nMsg").textContent = x.code === "permission-denied" ? "Publish the new main/firestore.rules first." : x.message;
+$("navMsg").onclick = () => { view("msg"); $("nMsg").textContent = "";
+  $("nTo").innerHTML = `<option value="all">Sab restaurants</option>` + Object.values(list).map(r => `<option value="${esc(r.webConfig.projectId)}">${esc(r.name)}</option>`).join("");
+  drawNotices().catch(noticeError); };
+$("noticeForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await setDoc(doc(collection(db, "notices")), { text: $("nText").value.trim(), to: $("nTo").value, keepDays: +$("nKeep").value, until: stamp($("nUntil").value), created: serverTimestamp() });
+    $("noticeForm").reset(); $("nMsg").textContent = "Sent."; await drawNotices();
+  } catch (x) { noticeError(x); }
+};
+$("noticeRows").onclick = async e => {
+  const id = e.target.dataset.id; if (!id || !confirm("Delete this message for everyone?")) return;
+  try { await deleteDoc(doc(db, "notices", id)); await drawNotices(); } catch (x) { noticeError(x); }
 };

@@ -4,8 +4,11 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script></head><body>
 <div class="splash" aria-hidden="true"><img class="splash-r" src="brand/logo.png" alt=""><img class="splash-w" src="brand/wordmark.png" alt=""><p>Restaurant feedback, made smarter</p></div>
 <header class="top"><img class="top-word" src="brand/wordmark.png" alt="RestoFeed">
+  <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+  <div class="acc hide" id="bell"><button type="button" id="bellBtn" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">🔔<span id="bellCount" class="hide" style="background:#c9202f;color:#fff;border-radius:999px;padding:0 7px;margin-left:6px;font-size:.75rem"></span></button>
+    <div class="acc-menu hide" id="bellMenu" style="width:300px;max-height:70vh;overflow:auto"><b>Notifications</b><div id="notes"></div><hr style="width:100%;border:0;border-top:1px solid #e7edf2"><p class="muted" id="plan" style="margin:0"></p><p class="muted" id="sheetMsg" style="margin:0"></p></div></div>
   <div class="acc hide" id="acc"><button type="button" id="accBtn" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg><span>Account</span></button>
-    <div class="acc-menu hide" id="accMenu"><b id="accName"></b><span id="accEmail"></span><button type="button" id="out">Log out</button></div></div></header>
+    <div class="acc-menu hide" id="accMenu"><b id="accName"></b><span id="accEmail"></span><button type="button" id="out">Log out</button></div></div></div></header>
 <form id="login" class="card login hide"><h1>Welcome back</h1><p class="muted">Team login</p>
   <label for="email">Email</label><input id="email" type="email" required autocomplete="username">
   <label for="pass">Password</label><input id="pass" type="password" required autocomplete="current-password">
@@ -14,8 +17,6 @@
 <div id="app" class="shell hide">
   <nav><img id="navLogo" class="logo hide" alt=""><b id="brandName">Feedback</b><button data-t="dash" class="on">Dashboard</button><button data-t="list">Feedback</button><button data-t="custTab">Customers</button><button data-t="surpriseTab">Surprise</button><button data-t="offersTab" id="offersNav">Offers</button><button data-t="qrTab">QR code</button><button data-t="settings">Settings</button></nav>
   <main class="main">
-  <p class="muted" id="plan"></p>
-  <p class="muted" id="sheetMsg"></p>
   <section id="dash">
     <h1>Dashboard</h1>
     <div class="chips" id="period"><button class="on" data-p="week">Weekly</button><button data-p="month">Monthly</button><button data-p="life">Lifetime</button></div>
