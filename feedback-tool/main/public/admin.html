@@ -4,19 +4,17 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script></head><body>
 <div class="splash" aria-hidden="true"><img class="splash-r" src="brand/logo.png" alt=""><img class="splash-w" src="brand/wordmark.png" alt=""><p>Restaurant feedback, made smarter</p></div>
 <header class="top"><img class="top-word" src="brand/wordmark.png" alt="RestoFeed">
-  <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
-  <div class="acc hide" id="bell"><button type="button" id="bellBtn" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">🔔<span id="bellCount" class="hide" style="background:#c9202f;color:#fff;border-radius:999px;padding:0 7px;margin-left:6px;font-size:.75rem"></span></button>
-    <div class="acc-menu hide" id="bellMenu" style="width:300px;max-height:70vh;overflow:auto"><b>Notifications</b><div id="notes"></div></div></div>
   <div class="acc hide" id="acc"><button type="button" id="accBtn" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg><span>Account</span></button>
-    <div class="acc-menu hide" id="accMenu"><b id="accName"></b><span id="accEmail"></span><hr style="width:100%;border:0;border-top:1px solid #e7edf2"><p class="muted" id="plan" style="margin:0"></p><p class="muted" id="sheetMsg" style="margin:0"></p><hr style="width:100%;border:0;border-top:1px solid #e7edf2"><button type="button" id="out">Log out</button></div></div></div></header>
+    <div class="acc-menu hide" id="accMenu"><div class="acc-pic" id="accPic"></div><b id="accName"></b><span id="accEmail"></span><div class="acc-info"><span id="plan"></span><span id="sheetMsg"></span></div><button type="button" id="out">Log out</button></div></div></header>
 <form id="login" class="card login hide"><h1>Welcome back</h1><p class="muted">Team login</p>
   <label for="email">Email</label><input id="email" type="email" required autocomplete="username">
   <label for="pass">Password</label><input id="pass" type="password" required autocomplete="current-password">
-  <label class="check"><input id="remember" type="checkbox">Keep me logged in</label>
+  <label class="check"><input id="keep" type="checkbox">Keep me logged in</label>
   <p class="err" id="loginErr" role="alert"></p><button class="full" id="loginBtn">Log in</button></form>
 <div id="app" class="shell hide">
-  <nav><img id="navLogo" class="logo hide" alt=""><b id="brandName">Feedback</b><button data-t="dash" class="on">Dashboard</button><button data-t="list">Feedback</button><button data-t="custTab">Customers</button><button data-t="surpriseTab">Surprise</button><button data-t="offersTab" id="offersNav">Offers</button><button data-t="qrTab">QR code</button><button data-t="settings">Settings</button></nav>
+  <nav><img id="navLogo" class="logo hide" alt=""><b id="brandName">Feedback</b><button data-t="dash" class="on">Dashboard</button><button data-t="list">Feedback</button><button data-t="custTab">Customers</button><button data-t="surpriseTab" class="hide">Surprise</button><button data-t="offerTab" class="hide">Offers</button><button data-t="mktTab" class="hide">Marketing</button><button data-t="qrTab">QR code</button><button data-t="settings">Settings</button></nav>
   <main class="main">
+  <p class="err" id="warn" role="alert"></p>
   <section id="dash">
     <h1>Dashboard</h1>
     <div class="chips" id="period"><button class="on" data-p="week">Weekly</button><button data-p="month">Monthly</button><button data-p="life">Lifetime</button></div>
@@ -35,35 +33,53 @@
     <div class="pager"><button class="alt" id="prev">Previous</button><span id="pageNo"></span><button class="alt" id="next">Next</button></div>
   </section>
   <section id="custTab" class="hide"><h1>Customers</h1>
-    <div class="card row"><input id="custQ" placeholder="Search name or mobile"><label class="muted">Send offer<select id="custOffer"></select></label><button type="button" id="custAdd" style="flex:0 0 auto">Add customer</button></div>
-    <form id="custForm" class="card hide" style="max-width:560px"><label for="cName">Name</label><input id="cName" required maxlength="80">
+    <div class="card row"><input id="custQ" placeholder="Search name or mobile"><button type="button" id="custAdd" style="flex:0 0 auto">Add customer</button></div>
+    <div class="card row"><label class="muted" style="margin:0">From (last visit)<input id="custFrom" type="date"></label><label class="muted" style="margin:0">To<input id="custTo" type="date"></label><button type="button" class="alt" id="custExport" style="flex:0 0 auto">Export CSV</button></div>
+    <form id="custForm" class="card hide" style="max-width:560px"><h2 id="custFormTitle">Add customer</h2><label for="cName">Name</label><input id="cName" required maxlength="80">
       <label for="cMobile">Mobile (10 digits)</label><input id="cMobile" type="tel" required maxlength="20">
       <label for="cDob">Date of birth (optional)</label><input id="cDob" type="date">
       <label for="cAnniv">Anniversary (optional)</label><input id="cAnniv" type="date"><button class="full">Save customer</button></form>
-    <div class="card row"><label class="muted">Visit from<input id="custFrom" type="date"></label><label class="muted">Visit to<input id="custTo" type="date"></label><button type="button" class="alt" id="custCsv">Export CSV (max 31 din)</button></div>
     <p class="err" id="custMsg"></p>
     <div class="card scroll"><table><thead><tr><th>Name</th><th>Mobile</th><th>Birthday</th><th>Anniversary</th><th>Visits</th><th></th></tr></thead><tbody id="custRows"></tbody></table></div>
     <div class="pager"><button type="button" class="alt" id="custPrev">Previous</button><span id="custPage"></span><button type="button" class="alt" id="custNext">Next</button></div></section>
-  <section id="surpriseTab" class="hide"><h1>Surprise</h1><p class="muted">Birthdays and anniversaries from today to the next 7 days. WhatsApp opens with the message ready; you press Send. Change the message in Settings.</p>
+  <section id="surpriseTab" class="hide"><h1>Surprise</h1><p class="muted">Birthdays and anniversaries from today to the next 7 days. WhatsApp opens with your message and offer link; you press Send.</p>
+    <div class="chips"><button type="button" id="sTodo" class="on">To send</button><button type="button" id="sDone">Sent</button></div>
     <p class="err" id="surpriseMsg"></p>
     <div class="card scroll"><table><thead><tr><th>Customer</th><th>Occasion</th><th>Date</th><th></th></tr></thead><tbody id="surpriseRows"></tbody></table></div></section>
-  <section id="offersTab" class="hide"><h1>Offers</h1>
-    <form id="redeem" class="card row" style="max-width:560px"><input id="code" placeholder="Customer ka code" maxlength="6" autocomplete="off" required><button style="flex:0 0 auto">Code check</button></form>
-    <div id="redeemBox" class="card hide" style="max-width:560px"><p id="redeemText"></p><button type="button" id="useBtn">Used mark karein</button></div>
-    <form id="offerForm" class="card" style="max-width:560px"><h2>Naya offer</h2>
+  <section id="mktTab" class="hide"><h1>Marketing</h1><p class="muted">Send a Special or Custom offer on WhatsApp, one customer at a time.</p>
+    <div class="card"><label for="mOffer" style="margin-top:0">Offer</label><select id="mOffer"></select></div>
+    <div class="card"><div class="row"><label class="muted" style="margin:0">Last visit from<input id="mFrom" type="date"></label><label class="muted" style="margin:0">To<input id="mTo" type="date"></label><button type="button" id="mShow" style="flex:0 0 auto">Show</button></div>
+      <div class="chips" style="margin:12px 0 0"><button type="button" id="m3">Not visited in 3 months</button><button type="button" id="m6">Not visited in 6 months</button><button type="button" id="mClear">Clear filter</button></div></div>
+    <div class="chips"><button type="button" id="mTodo" class="on">To send</button><button type="button" id="mDone">Sent</button></div>
+    <p class="err" id="mktMsg"></p>
+    <div class="card scroll"><table><thead><tr><th>Customer</th><th>Last visit</th><th></th></tr></thead><tbody id="mktRows"></tbody></table></div>
+    <div class="pager"><button type="button" class="alt" id="mPrev">Previous</button><span id="mPageNo"></span><button type="button" class="alt" id="mNext">Next</button></div></section>
+  <section id="offerTab" class="hide"><h1>Offers</h1>
+    <form id="codeForm" class="card" style="max-width:560px"><label for="codeInput" style="margin-top:0">Check a customer's code</label>
+      <div class="row"><input id="codeInput" maxlength="14" autocomplete="off" autocapitalize="characters" placeholder="Code shown by the customer"><button style="flex:0 0 auto">Check</button></div>
+      <p id="codeResult"></p><button type="button" id="codeUse" class="hide">Mark as used</button></form>
+    <div class="card hide" id="occasionBox" style="max-width:560px"><h2>Birthday and anniversary offer</h2>
+      <label>Birthday<select id="bdayOfferSel"></select></label><label>Anniversary<select id="annivOfferSel"></select></label>
+      <p class="muted" id="occasionMsg"></p><button type="button" id="occasionSave">Save choice</button></div>
+    <div class="row" style="margin-bottom:12px"><button type="button" id="offerAdd" style="flex:0 0 auto">Create offer</button><button type="button" class="alt" id="offerRefresh" style="flex:0 0 auto">Refresh</button></div>
+    <form id="offerForm" class="card hide" style="max-width:560px">
       <label for="oType">Type</label><select id="oType"></select>
-      <label for="oTitle">Offer</label><input id="oTitle" required maxlength="80" placeholder="Free dessert">
-      <label for="oNote">Shart (optional)</label><input id="oNote" maxlength="120" placeholder="500 rupaye se upar ke bill par">
-      <div id="expiryBox"><label for="oExpiry">Valid kab tak</label><input id="oExpiry" type="date"></div>
-      <label for="oTerms">Terms and conditions (har line mein ek)</label><textarea id="oTerms" rows="3" maxlength="600">Ek code ek hi baar chalega</textarea>
+      <label for="oTitle">Title</label><input id="oTitle" required maxlength="80" placeholder="Free dessert">
+      <label for="oDetails">Details</label><textarea id="oDetails" rows="4" required maxlength="1200"></textarea>
+      <label for="oTerms">Terms and conditions</label><textarea id="oTerms" rows="4" maxlength="1500"></textarea>
+      <p class="muted">Start a line with - to make a list. Put **two stars** around words to make them bold.</p>
       <label for="oPhoto">Photo (optional)</label><input id="oPhoto" type="file" accept="image/*">
-      <button class="full">Offer banayein</button></form>
-    <p class="err" id="offerMsg" role="alert"></p>
-    <div class="card scroll"><table><thead><tr><th>Offer</th><th>Type</th><th>Valid till</th><th></th></tr></thead><tbody id="offerRows"></tbody></table></div></section>
+      <label class="check"><input id="oNoPhoto" type="checkbox">Remove photo</label>
+      <div id="expiryBox"><label for="oExpiry">Valid till</label><input id="oExpiry" type="date" required></div>
+      <div id="daysBox" class="hide"><label for="oBefore">Valid from how many days before the date (0 to 30)</label><input id="oBefore" type="number" min="0" max="30" value="7">
+        <label for="oAfter">Valid until how many days after the date (0 to 30)</label><input id="oAfter" type="number" min="0" max="30" value="0"></div>
+      <p class="err" id="offerMsg"></p><div class="acts"><button>Save offer</button><button type="button" class="alt" id="offerCancel">Cancel</button></div></form>
+    <div class="card scroll"><table><thead><tr><th>Offer</th><th>Type</th><th>Validity</th><th></th><th></th></tr></thead><tbody id="offerRows"></tbody></table></div></section>
   <section id="qrTab" class="hide"><h1>QR code</h1><p class="muted" id="qrNote"></p><div id="tableBox" class="card row hide" style="max-width:560px"><label class="muted" style="margin:0">QR for<select id="tableSel"></select></label><button type="button" class="alt" id="printTables" style="flex:0 0 auto">Print all tables</button></div><div class="two" id="qrList"></div><div id="standList" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:12px"></div></section>
   <div id="settingsWrap" class="hide"><h1>Settings</h1>
   <form id="settings"><div class="card" style="max-width:560px">
     <label for="sName">Business name</label><input id="sName" required maxlength="80">
+    <label for="sShort">Short name (used in review suggestions)</label><input id="sShort" maxlength="25" placeholder="Leave blank to use the business name">
     <label for="sLogo">Logo</label><input id="sLogo" type="file" accept="image/*">
     <label class="check"><input id="sNoLogo" type="checkbox">Remove logo</label>
     <label for="sColor">Brand colour (QR page)</label><input id="sColor" type="color" style="height:46px">
@@ -72,16 +88,31 @@
     <label class="check"><input id="sStaff" type="checkbox">Ask which staff member served</label>
     <label class="check"><input id="sAskSource" type="checkbox">Ask "How did you hear about us?"</label>
     <label for="sSources">Options for that question (one per line)</label><textarea id="sSources" rows="5"></textarea>
+    <label for="sRating">Rating buttons on the QR page</label><select id="sRating"><option value="stars">Stars</option><option value="emoji">Emoji faces</option></select>
+    <label for="sOwnHappy">Your own suggestion lines for happy guests, 4-5 (one per line, up to 10)</label><textarea id="sOwnHappy" rows="3"></textarea>
+    <label for="sOwnSad">Your own suggestion lines for unhappy guests, 1-3 (one per line, up to 10)</label><textarea id="sOwnSad" rows="3"></textarea>
+    <label class="check"><input id="sOwnOnly" type="checkbox">Always use my lines as the first sentence</label>
+    <p class="muted">Your lines are used along with the ready ones. {restaurant} is filled in automatically.</p>
+    <label class="check"><input id="sNeedName" type="checkbox">Name is required for positive reviews (4-5)</label>
+    <label class="check"><input id="sNeedPhone" type="checkbox">Mobile number is required for positive reviews (4-5)</label>
+    <p class="muted">For negative reviews (1-3) both are always required.</p>
     <label for="sQrUrl">QR page link (leave blank for the default)</label><input id="sQrUrl" type="url" maxlength="300">
     <label class="check"><input id="sStorage" type="checkbox">Use Firebase Storage for the logo (needs the Blaze plan)</label>
     <label for="sBday">Birthday WhatsApp message</label><textarea id="sBday" rows="3" maxlength="600"></textarea>
     <label for="sAnniv">Anniversary WhatsApp message</label><textarea id="sAnniv" rows="3" maxlength="600"></textarea>
     <p class="muted">{name}, {restaurant} and {date} are filled in automatically.</p>
     <div id="tablesRow" class="hide"><label for="sTables">Number of tables (for table QR)</label><input id="sTables" type="number" min="0" max="200"></div>
-    <div id="pinRow" class="hide"><label for="sPin">Owner PIN (save karne ke liye)</label><input id="sPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>
-    <p class="muted" id="saveMsg"></p><button>Save settings</button></div></form></div>
+    <p class="muted" id="saveMsg"></p><button>Save settings</button></div></form>
+  <form id="pinChange" class="card" style="max-width:560px"><h2>Owner PIN</h2><p class="muted">Asked before changes and exports. If you forget it, your provider can set a new one.</p>
+    <label for="newPin">New PIN (4 to 8 digits)</label><input id="newPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" required>
+    <label for="newPin2">New PIN again</label><input id="newPin2" type="password" inputmode="numeric" maxlength="8" autocomplete="off" required>
+    <p class="muted" id="pinChangeMsg"></p><button>Change PIN</button></form></div>
   </main>
 </div>
 <div id="alert" class="card low hide" role="alert" style="position:fixed;right:16px;bottom:16px;z-index:10;max-width:320px;box-shadow:0 12px 40px rgba(0,0,0,.2)">
   <h2>New complaint</h2><p id="alertText"></p><div class="acts"><button id="alertView">View</button><button class="alt" id="alertClose">Close</button></div></div>
+<div id="pinBox" class="hide" role="dialog" aria-modal="true" aria-labelledby="pinTitle" style="position:fixed;inset:0;z-index:30;background:rgba(2,30,66,.55);display:flex;align-items:center;justify-content:center;padding:16px">
+  <form id="pinForm" class="card" style="width:min(360px,100%);margin:0"><h2 id="pinTitle">Owner PIN</h2><p class="muted" id="pinWhat"></p>
+    <input id="pinInput" type="password" inputmode="numeric" maxlength="8" autocomplete="off" required aria-label="Owner PIN">
+    <p class="err" id="pinErr" role="alert"></p><div class="acts"><button>OK</button><button type="button" class="alt" id="pinCancel">Cancel</button></div></form></div>
 <script type="module" src="dashboard.js"></script></body></html>

@@ -21,7 +21,7 @@ service cloud.firestore {
     }
     match /settings/profile {
       allow get: if true;
-      allow write: if isAdmin() || (isOwner() && pinOk());
+      allow write: if isOwner() || isAdmin();
     }
 
     // QR page isse jaanta hai ki naya feedback kis project mein likhna hai
@@ -36,60 +36,37 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // ---------- Owner PIN: hash koi padh nahi sakta, sirf Admin Panel set karta hai ----------
-    match /secrets/pin {
+    // Owner PIN (hash): admin set kare, owner badal sake
+    match /settings/pin {
+      allow get, write: if isOwner() || isAdmin();
+    }
+    // kaun se offer bana sakte hain: sirf admin tay karta hai
+    match /settings/offerAccess {
+      allow get: if true;
       allow write: if isAdmin();
     }
-    // settings save karte waqt isi batch mein sahi PIN likhna padta hai
-    match /unlock/{uid} {
-      allow create, update: if isOwner() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['pin', 'at']) && request.resource.data.at == request.time
-        && hashing.sha256(request.resource.data.pin).toHexString().lower()
-           == get(/databases/$(database)/documents/secrets/pin).data.hash;
+    function offerAllowed(type) {
+      return type in get(/databases/$(database)/documents/settings/offerAccess).data.types;
     }
-    function pinOk() {
-      return !exists(/databases/$(database)/documents/secrets/pin)
-        || getAfter(/databases/$(database)/documents/unlock/$(request.auth.uid)).data.at == request.time;
-    }
-
-    // ---------- offers ----------
-    function validOffer(d) {
-      return d.keys().hasOnly(['type','title','note','terms','expiry','photo','active','created'])
-        && d.type in ['birthday','anniversary','festival']
-        && d.title is string && d.title.size() > 0 && d.title.size() <= 80
-        && d.note is string && d.note.size() <= 120 && d.terms is string && d.terms.size() <= 600
-        && (d.type == 'festival' ? d.expiry is timestamp : d.expiry == null) && d.active == true
-        && d.photo is string && d.photo.size() <= 300000 && (d.photo == '' || d.photo.matches('data:image/jpeg;base64,.*'));
-    }
+    // offer: customer link se ek offer padh sake, list sirf owner
     match /offers/{id} {
       allow get: if true;
       allow list: if isOwner();
-      allow create: if isOwner() && validOffer(request.resource.data);
-      allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
-        && request.resource.data.active is bool;
-      // kis customer ko kaunsa link gaya: sirf owner
-      match /sent/{mobile} {
-        allow read, create: if isOwner();
-      }
+      allow create, update: if isOwner() && offerAllowed(request.resource.data.type)
+        && request.resource.data.photo.size() <= 400000;
+      // ijazat hatne ke baad bhi offer hata sakein
+      allow update: if isOwner() && request.resource.data.deleted == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted','updated']);
     }
-    // tyohaar: offer wali tareekh. birthday/anniversary: customer ka din, ek saal ke andar
-    function linkExpiryOk(d) {
-      let o = get(/databases/$(database)/documents/offers/$(d.offer)).data;
-      return o.type == 'festival' ? d.expiry == o.expiry
-        : d.expiry is timestamp && d.expiry < request.time + duration.value(367, 'd');
-    }
-    // customer ka apna link: lamba random naam jaanne wala hi khol sakta hai
-    match /links/{token} {
+    // har customer ka code: jise code pata ho wahi padh sake, ek hi baar use
+    match /coupons/{code} {
       allow get: if true;
-      allow list: if isOwner();
-      allow create: if isOwner() && request.resource.data.keys().hasOnly(['offer','name','code','used','expiry'])
-        && request.resource.data.used == false && request.resource.data.code.matches('[A-Z2-9]{6}')
-        && linkExpiryOk(request.resource.data);
-      // code ek hi baar, aur expiry se pehle
+      allow list: if false;
+      allow create: if isOwner() && request.resource.data.keys().hasOnly(['offer','name','used','on'])
+        && request.resource.data.used == false
+        && (!('on' in request.resource.data) || request.resource.data.on.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'));
       allow update: if isOwner() && resource.data.used == false && request.resource.data.used == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used','usedAt'])
-        && request.resource.data.usedAt == request.time
-        && request.time <= resource.data.expiry;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used','usedAt']);
     }
 
     // customers ki list aur uski jaankari: sirf restaurant owner
@@ -145,9 +122,10 @@ service cloud.firestore {
       allow create: if validFeedback(request.resource.data)
         && countedIn('lifetime', id) && countedIn(request.resource.data.day[0:7], id);
       allow update: if isOwner()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','assignee','notes'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','assignee','notes','changed'])
+        && (!('changed' in request.resource.data) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['changed']) || request.resource.data.changed == request.time)
         && request.resource.data.status in ['New','In progress','Resolved'];
-      allow delete: if false;
+      allow delete: if false; // feedback kabhi delete nahi hota
     }
 
     // ---------- stats: public sirf ek naye feedback ke liye theek +1 kar sakta hai ----------
@@ -185,7 +163,7 @@ service cloud.firestore {
 
     match /stats/{statsId} {
       allow read: if isOwner();
-      allow create, update: if countsNewFeedback(statsId);
+      allow create, update: if isOwner() || countsNewFeedback(statsId);
     }
   }
 }

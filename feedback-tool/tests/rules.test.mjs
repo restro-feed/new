@@ -1,6 +1,6 @@
 import fs from 'fs';
 import { initializeTestEnvironment, assertSucceeds as ok, assertFails as no } from '@firebase/rules-unit-testing';
-import { doc, collection, getDoc, getDocs, setDoc, writeBatch, increment, serverTimestamp, updateDoc, Timestamp } from 'firebase/firestore';
+import { doc, collection, getDoc, getDocs, setDoc, writeBatch, increment, serverTimestamp, updateDoc, deleteDoc, Timestamp } from 'firebase/firestore';
 import { istDay, searchKeys, DEFAULTS } from '../restaurant/public/common.js';
 const env = await initializeTestEnvironment({ projectId: 'demo-r', firestore: { rules: fs.readFileSync(new URL('../restaurant/firestore.rules', import.meta.url),'utf8'), host: '127.0.0.1', port: 8080 } });
 const seed = (lic={}) => env.withSecurityRulesDisabled(async c => { const db=c.firestore();
@@ -52,7 +52,9 @@ await t('admin cannot read feedback', no(getDocs(collection(adm(),'feedback'))))
 await t('admin cannot read stats', no(getDoc(doc(adm(),'stats/lifetime'))));
 await t('admin writes license', ok(setDoc(doc(adm(),'license/status'),{qrOn:true},{merge:true})));
 await t('admin adds owner', ok(setDoc(doc(adm(),'team/new'),{role:'owner'})));
-await t('owner delete + decrement blocked', no((()=>{const db=own(),b=writeBatch(db); b.delete(doc(db,'feedback/a')); b.set(doc(db,'stats/lifetime'),{total:increment(-1),s5:increment(-1)},{merge:true}); return b.commit();})()));
+await t('feedback delete rejected', no(deleteDoc(doc(own(),'feedback/a'))));
+await t('owner marks changed time', ok(updateDoc(doc(own(),'feedback/a'),{status:'New',changed:serverTimestamp()})));
+await t('fake changed time rejected', no(updateDoc(doc(own(),'feedback/a'),{changed:Timestamp.fromMillis(1)})));
 for (const [n,l] of [['qr off',{qrOn:false}],['inactive',{active:false}],['expired',{expiryDate:Timestamp.fromMillis(Date.now()-1000)}],['trial ended',{testMode:true,testEndDate:Timestamp.fromMillis(Date.now()-1000)}]]) { await seed(l); await t(n+' rejected', no(submit(pub()))); }
 await seed({testMode:true,testEndDate:Timestamp.fromMillis(Date.now()+864e5)}); await t('trial running accepted', ok(submit(pub())));
 await seed();
@@ -70,38 +72,27 @@ await t('owner writes sync marker', ok(setDoc(doc(own(),'meta/customers'),{since
 await t('public cannot read customers', no(getDoc(doc(pub(),'customers/9876543210'))));
 await t('public cannot write customers', no(setDoc(doc(pub(),'customers/9876543210'),{name:'x'})));
 await t('admin cannot read customers', no(getDocs(collection(adm(),'customers'))));
-// Owner PIN aur offers
-const pinHash = (await import('crypto')).createHash('sha256').update('123456').digest('hex');
-const saveName = pin => { const db=own(), b=writeBatch(db); if(pin) b.set(doc(db,'unlock/own'),{pin,at:serverTimestamp()}); b.set(doc(db,'settings/profile'),{businessName:'N'},{merge:true}); return b.commit(); };
-await t('no PIN set: owner saves settings', ok(saveName()));
-await t('admin sets PIN', ok(setDoc(doc(adm(),'secrets/pin'),{hash:pinHash})));
-await t('owner cannot read PIN', no(getDoc(doc(own(),'secrets/pin'))));
-await t('owner cannot change PIN', no(setDoc(doc(own(),'secrets/pin'),{hash:'x'})));
-await t('settings without PIN rejected', no(saveName()));
-await t('wrong PIN rejected', no(saveName('000000')));
-await t('right PIN accepted', ok(saveName('123456')));
-await t('old unlock not reusable', no(saveName()));
-const soon=Timestamp.fromMillis(Date.now()+864e5);
-const offer={type:'festival',title:'Free dessert',note:'',terms:'',expiry:soon,photo:'data:image/jpeg;base64,AAAA',active:true,created:serverTimestamp()};
-await t('owner creates offer', ok(setDoc(doc(own(),'offers/o1'),offer)));
-await t('public cannot create offer', no(setDoc(doc(pub(),'offers/o2'),offer)));
-await t('public gets offer', ok(getDoc(doc(pub(),'offers/o1'))));
+// Owner PIN, offers, coupon
+await t('admin sets PIN', ok(setDoc(doc(adm(),'settings/pin'),{salt:'s',hash:'h'})));
+await t('owner changes PIN', ok(setDoc(doc(own(),'settings/pin'),{salt:'s',hash:'i'})));
+await t('public cannot read PIN', no(getDoc(doc(pub(),'settings/pin'))));
+await t('admin sets offer access', ok(setDoc(doc(adm(),'settings/offerAccess'),{types:['birthday']})));
+await t('owner cannot change offer access', no(setDoc(doc(own(),'settings/offerAccess'),{types:['custom']})));
+const offer = type => ({type,title:'t',photo:'',deleted:false,updated:1});
+await t('allowed offer', ok(setDoc(doc(own(),'offers/o1'),offer('birthday'))));
+await t('offer type not allowed', no(setDoc(doc(own(),'offers/o2'),offer('custom'))));
+await t('public reads one offer', ok(getDoc(doc(pub(),'offers/o1'))));
 await t('public cannot list offers', no(getDocs(collection(pub(),'offers'))));
-await t('owner lists offers', ok(getDocs(collection(own(),'offers'))));
-const link={offer:'o1',name:'R',code:'K7P4QX',used:false,expiry:soon};
-await t('owner creates link + sent', ok((()=>{const db=own(),b=writeBatch(db); b.set(doc(db,'links/tok'),link); b.set(doc(db,'offers/o1/sent/9876543210'),{token:'tok'}); return b.commit();})()));
-await t('public gets own link', ok(getDoc(doc(pub(),'links/tok'))));
-await t('public cannot list links', no(getDocs(collection(pub(),'links'))));
-await t('public cannot read sent', no(getDoc(doc(pub(),'offers/o1/sent/9876543210'))));
-await t('public cannot mark used', no(updateDoc(doc(pub(),'links/tok'),{used:true,usedAt:serverTimestamp()})));
-await t('owner marks used', ok(updateDoc(doc(own(),'links/tok'),{used:true,usedAt:serverTimestamp()})));
-await t('second use rejected', no(updateDoc(doc(own(),'links/tok'),{used:true,usedAt:serverTimestamp()})));
-await t('reset to unused rejected', no(setDoc(doc(own(),'links/tok'),link)));
-await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(),'offers/old'),{...offer,expiry:Timestamp.fromMillis(Date.now()-1000)}); await setDoc(doc(c.firestore(),'links/t2'),{...link,offer:'old',expiry:Timestamp.fromMillis(Date.now()-1000)}); });
-await t('expired code rejected', no(updateDoc(doc(own(),'links/t2'),{used:true,usedAt:serverTimestamp()})));
-await t('birthday offer without date', ok(setDoc(doc(own(),'offers/b1'),{...offer,type:'birthday',expiry:null})));
-await t('birthday link with own day', ok(setDoc(doc(own(),'links/b'),{...link,offer:'b1'})));
-await t('birthday link over a year rejected', no(setDoc(doc(own(),'links/b2'),{...link,offer:'b1',expiry:Timestamp.fromMillis(Date.now()+864e5*400)})));
+await t('public cannot write offer', no(setDoc(doc(pub(),'offers/o3'),offer('birthday'))));
+await t('owner creates coupon', ok(setDoc(doc(own(),'coupons/ABCDEFGH'),{offer:'o1',name:'R',used:false})));
+await t('coupon with date', ok(setDoc(doc(own(),'coupons/BCDEFGHJ'),{offer:'o1',name:'R',used:false,on:'2027-01-04'})));
+await t('bad coupon date rejected', no(setDoc(doc(own(),'coupons/CDEFGHJK'),{offer:'o1',name:'R',used:false,on:'soon'})));
+await t('public reads own coupon', ok(getDoc(doc(pub(),'coupons/ABCDEFGH'))));
+await t('public cannot list coupons', no(getDocs(collection(pub(),'coupons'))));
+await t('public cannot use coupon', no(updateDoc(doc(pub(),'coupons/ABCDEFGH'),{used:true})));
+await t('owner marks used', ok(updateDoc(doc(own(),'coupons/ABCDEFGH'),{used:true,usedAt:serverTimestamp()})));
+await t('used cannot be reset', no(updateDoc(doc(own(),'coupons/ABCDEFGH'),{used:false})));
+await seed();
 // main (developer) project ke rules: storage list sirf admin
 const mainEnv = await initializeTestEnvironment({ projectId: 'demo-m', firestore: { rules: fs.readFileSync(new URL('../main/firestore.rules', import.meta.url),'utf8'), host: '127.0.0.1', port: 8080 } });
 await mainEnv.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(),'admins/boss'),{active:true}));
@@ -110,8 +101,5 @@ await t('admin adds storage', ok(setDoc(doc(boss,'storage/a'),{type:'sheet',key:
 await t('admin lists storage', ok(getDocs(collection(boss,'storage'))));
 await t('restaurant login cannot read storage', no(getDoc(doc(other,'storage/a'))));
 await t('public cannot read storage', no(getDoc(doc(mainEnv.unauthenticatedContext().firestore(),'storage/a'))));
-await t('admin sends notice', ok(setDoc(doc(boss,'notices/n'),{to:'all',text:'hi'})));
-await t('dashboard reads notice', ok(getDoc(doc(mainEnv.unauthenticatedContext().firestore(),'notices/n'))));
-await t('restaurant cannot write notice', no(setDoc(doc(other,'notices/n'),{text:'x'})));
 await mainEnv.cleanup();
 console.log('failures', fails); await env.cleanup(); process.exit(fails ? 1 : 0);

@@ -4,6 +4,7 @@ import { getFirestore, doc, collection, getDoc, getDocs, setDoc, deleteDoc, writ
 import { MAIN_CONFIG } from "./main-config.js";
 import { STANDS, thumb } from "./stands.js";
 import { account } from "./header.js";
+import { validPin, newPin } from "./pinhash.js";
 import { DEFAULTS, esc, istDay, istStart, istEnd, licenseEnd, cleanPlace } from "./common.js";
 
 const $ = id => document.getElementById(id);
@@ -39,7 +40,7 @@ async function refresh() {
 }
 function view(name) {
   if (name === true) name = "edit"; if (!name) name = "list";
-  [["list", "listView", "navList"], ["edit", "edit", "add"], ["store", "storeView", "navStore"], ["msg", "msgView", "navMsg"]].forEach(([n, box, nav]) => {
+  [["list", "listView", "navList"], ["edit", "edit", "add"], ["store", "storeView", "navStore"]].forEach(([n, box, nav]) => {
     $(box).classList.toggle("hide", n !== name); $(nav).classList.toggle("on", n === name); });
   $("stubBox").classList.add("hide");
 }
@@ -83,12 +84,16 @@ function open(id) {
   $("expiryDate").value = r ? dayOf(r.expiryDate) : istDay(Date.now() + 365 * 86400000);
   $("testEndDate").value = r ? dayOf(r.testEndDate) : "";
   $("active").checked = r ? r.active : true; $("testMode").checked = !!r?.testMode; $("qrOn").checked = r ? r.qrOn : true;
+  document.querySelectorAll("input[name=offer]").forEach(c => c.checked = !!r?.offers?.includes(c.value)); tickAll();
   $("report").checked = !!r?.report; $("tableQr").checked = !!r?.tableQr;
-  document.querySelectorAll("input[name=offerType]").forEach(c => c.checked = (r?.offers || ["birthday", "anniversary", "festival"]).includes(c.value));
   $("renew1").classList.toggle("hide", !id); $("renew12").classList.toggle("hide", !id);
   view(true);
   if (r?.slug) showStub(r);
 }
+const offerTicks = () => [...document.querySelectorAll("input[name=offer]")];
+function tickAll() { $("offerAll").checked = offerTicks().every(c => c.checked); }
+$("offerAll").onchange = () => offerTicks().forEach(c => c.checked = $("offerAll").checked);
+offerTicks().forEach(c => c.onchange = tickAll);
 function drawStandPick(chosen) {
   $("standPick").replaceChildren(...STANDS.map(s => {
     const label = document.createElement("label");
@@ -149,6 +154,8 @@ async function save(action) {
     const license = { active: $("active").checked, expiryDate: stamp($("expiryDate").value), testMode: $("testMode").checked,
       testEndDate: stamp($("testEndDate").value), qrOn: $("qrOn").checked };
     const placeId = cleanPlace($("placeId").value);
+    const pin = $("ownerPin").value.trim();
+    if (pin && !validPin(pin)) throw new Error("The Owner PIN must be 4 to 8 digits.");
     const old = editing ? list[editing] : null;
     const others = Object.entries(list).filter(([id]) => id !== editing).map(([, r]) => r);
 
@@ -181,13 +188,9 @@ async function save(action) {
     const projectPass = $("aPass").value;
     if (projectPass === adminPass) throw new Error("Use a different password for this restaurant, not your admin login password.");
 
-    const pin = $("pin").value.trim();
-    if (pin && !/^\d{6}$/.test(pin)) throw new Error("Owner PIN must be 6 digits.");
-    const hasPin = !!pin || !!old?.hasPin, offerTypes = picked("offerType");
     const done = old ? old.projects || [old.webConfig.projectId] : [];
     const needOwner = selected.filter(c => !done.includes(c.projectId));
     const pass = $("rPass").value;
-    if (old?.hasPin && needOwner.length && !pin) throw new Error("Enter the Owner PIN again so the new Firebase project gets it.");
     if (old && needOwner.length) {
       step = "owner password";
       if (!pass) throw new Error("Enter the owner's login password to set up the new Firebase project.");
@@ -206,10 +209,6 @@ async function save(action) {
         await setDoc(doc(r.db, "team", ownerUid), { role: "owner" });
       }
     }
-    if (pin) {
-      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pin)))].map(b => b.toString(16).padStart(2, "0")).join("");
-      for (const c of selected) { step = "Owner PIN " + c.projectId; await setDoc(doc(open[c.projectId].db, "secrets", "pin"), { hash }); }
-    }
     // 2. write wale project mein license aur settings
     step = "Firebase " + write.projectId;
     const target = open[write.projectId].db;
@@ -227,9 +226,14 @@ async function save(action) {
     step = "Firebase " + webConfig.projectId;
     const first = open[webConfig.projectId].db;
     // link aur key sirf owner padh sakta hai (public settings mein nahi)
-    await setDoc(doc(first, "settings", "private"), { sheetUrl, sheetKey, since, slug, write, read: reads, stands: picked("stand"), report: $("report").checked, tableQr: $("tableQr").checked, offers: offerTypes, hasPin });
+    await setDoc(doc(first, "settings", "private"), { sheetUrl, sheetKey, since, slug, write, read: reads, stands: picked("stand"), report: $("report").checked, tableQr: $("tableQr").checked });
     // purana setup (sirf ek project) purane rules par bhi save ho jaye
     if (!same(write, webConfig) || old?.write) await setDoc(doc(first, "settings", "routing"), { config: write });
+    // Owner PIN (pehle project mein) aur offer ki ijazat (har chune hue project mein)
+    const unpublished = [];
+    const extraWrite = async (id, run) => { try { await run(); } catch (x) { if (x.code !== "permission-denied") throw x; unpublished.push(id); } };
+    if (pin) await extraWrite(webConfig.projectId, async () => setDoc(doc(first, "settings", "pin"), await newPin(pin)));
+    for (const c of selected) await extraWrite(c.projectId, () => setDoc(doc(open[c.projectId].db, "settings", "offerAccess"), { types: picked("offer") }));
     // 4. baaki projects mein naya feedback band
     const skipped = [];
     const closing = uniq([webConfig, ...(old?.history || []), ...reads]).filter(c => !same(c, write));
@@ -251,13 +255,14 @@ async function save(action) {
     step = "main record";
     const record = { name: record0(), owner: $("owner").value.trim(), phone: $("phone").value.trim(), email, webConfig,
       sheetId: $("sheetId").value.trim(), placeId, sheetUrl: formUrl, sheetKey: formKey, startDate: stamp($("startDate").value, false), ...license,
-      stands: picked("stand"), report: $("report").checked, tableQr: $("tableQr").checked, offers: offerTypes, hasPin, slug, readIds, writeId, sheetSel, write, sheet: sheetUrl, since,
+      stands: picked("stand"), report: $("report").checked, tableQr: $("tableQr").checked, offers: picked("offer"), slug, readIds, writeId, sheetSel, write, sheet: sheetUrl, since,
       history: uniq([webConfig, ...(old?.history || []), ...reads]), projects: [...new Set([...done, ...selected.map(c => c.projectId)])] };
     const batch = writeBatch(db);
     batch.set(doc(db, "restaurants", id), record);
     batch.set(doc(collection(db, "audit_logs")), { action, restaurantId: id, restaurant: record.name, admin: adminEmail, time: serverTimestamp() });
     await batch.commit();
     if (skipped.length) alert(`Saved. Could not close old project(s): ${skipped.join(", ")}. Turn their form off in Firebase if they are still in use.`);
+    if (unpublished.length) alert(`Saved, but the Owner PIN / offer ticks were NOT saved in: ${[...new Set(unpublished)].join(", ")}. Publish the new Firestore rules there, then open this restaurant and press Save again (type the PIN again).`);
     await refresh(); view(false);
     if (slug) showStub(record);
   } catch (x) { console.error(x); $("msg").textContent = `Could not save (${step}): ${x.message} Press Save again after fixing it.`; }
@@ -335,28 +340,4 @@ $("stDel").onclick = async () => {
   if (!confirm("Remove this entry from the list? Data inside it is not deleted.")) return;
   try { await deleteDoc(doc(db, "storage", id)); await log("storage delete", id, item.label); await refresh(); drawStores(); openStore(null); }
   catch (x) { $("stMsg").textContent = "Could not delete: " + x.message; }
-};
-
-/* ---------- restaurants ko message ---------- */
-async function drawNotices() {
-  const s = await getDocs(collection(db, "notices"));
-  const who = to => to === "all" ? "Sab" : Object.values(list).find(r => r.webConfig.projectId === to)?.name || to;
-  $("noticeRows").innerHTML = s.docs.sort((a, b) => b.data().created.toMillis() - a.data().created.toMillis()).map(d => { const n = d.data();
-    return `<tr><td style="white-space:normal">${esc(n.text)}</td><td>${esc(who(n.to))}</td><td>${esc(dayOf(n.until) || "–")}</td><td><button type="button" class="danger" data-id="${esc(d.id)}">Delete</button></td></tr>`; }).join("")
-    || `<tr><td colspan="4">No messages.</td></tr>`;
-}
-const noticeError = x => $("nMsg").textContent = x.code === "permission-denied" ? "Publish the new main/firestore.rules first." : x.message;
-$("navMsg").onclick = () => { view("msg"); $("nMsg").textContent = "";
-  $("nTo").innerHTML = `<option value="all">Sab restaurants</option>` + Object.values(list).map(r => `<option value="${esc(r.webConfig.projectId)}">${esc(r.name)}</option>`).join("");
-  drawNotices().catch(noticeError); };
-$("noticeForm").onsubmit = async e => {
-  e.preventDefault();
-  try {
-    await setDoc(doc(collection(db, "notices")), { text: $("nText").value.trim(), to: $("nTo").value, keepDays: +$("nKeep").value, until: stamp($("nUntil").value), created: serverTimestamp() });
-    $("noticeForm").reset(); $("nMsg").textContent = "Sent."; await drawNotices();
-  } catch (x) { noticeError(x); }
-};
-$("noticeRows").onclick = async e => {
-  const id = e.target.dataset.id; if (!id || !confirm("Delete this message for everyone?")) return;
-  try { await deleteDoc(doc(db, "notices", id)); await drawNotices(); } catch (x) { noticeError(x); }
 };
