@@ -52,7 +52,7 @@ async function fetchConfig(email, pass) {
 $("login").onsubmit = async e => {
   e.preventDefault(); $("loginErr").textContent = ""; $("loginBtn").disabled = true;
   const email = $("email").value.trim(), pass = $("pass").value;
-  clearCache(); store.set("rkeep", $("keep").checked ? "1" : "0");
+  await clearCache(); store.set("rkeep", $("keep").checked ? "1" : "0");
   const signIn = async () => { await setPersistence(auth, persistence()); return (await signInWithEmailAndPassword(auth, email, pass)).user; };
   try {
     let user, c = cached(email);
@@ -63,7 +63,7 @@ $("login").onsubmit = async e => {
   } catch (x) { console.warn(x); $("loginErr").textContent = x.message?.startsWith("No ") ? x.message : "Wrong email or password."; }
   $("loginBtn").disabled = false;
 };
-$("out").onclick = async () => { await Promise.all([home, ...src].map(s => signOut(s.auth).catch(() => {}))); store.del("rlast"); clearCache(); location.reload(); };
+$("out").onclick = async () => { await Promise.all([home, ...src].map(s => signOut(s.auth).catch(() => {}))); store.del("rlast"); await clearCache(); location.reload(); };
 
 const last = store.get("rlast"), lastCfg = last && cached(last);
 const askLogin = () => { clearCache(); $("keep").checked = store.get("rkeep") === "1"; $("login").classList.remove("hide"); };
@@ -93,13 +93,33 @@ async function start(user, pass) {
   fillSettings(); brand(); plan(); drawQr();
   if (missing.length) warn("data", `Some older data could not be loaded (${missing.join(", ")}). Please contact your provider.`);
   try { await feed.init(src, newFeedback); drawLatest(); } catch (x) { loadError(x); }
-  const lives = [];
-  src.forEach((s, i) => onSnapshot(doc(s.db, "stats", "lifetime"), snap => {
-    lives[i] = snap.data() || {};
+  watchStats();
+  if (PHONE) document.addEventListener("visibilitychange", () => document.hidden ? sleep() : wake());
+}
+// phone par screen band / app background: live connection band (computer par chalu, taaki alert bajta rahe)
+const PHONE = matchMedia("(hover: none) and (pointer: coarse)").matches;
+let statStops = [], lives = [], seenStats = [];
+function watchStats() {
+  statStops = src.map((s, i) => onSnapshot(doc(s.db, "stats", "lifetime"), snap => {
+    const data = snap.data() || {}, text = JSON.stringify(data);
+    if (seenStats[i] === text) return; // kuch nahi badla: dobara ginti nahi
+    seenStats[i] = text; lives[i] = data;
     if (lives.filter(Boolean).length < src.length) return;
-    life = lives.reduce(add, {}); months = {}; openCount = null; dashboard(); syncSheet();
+    const first = !statsReady; statsReady = true;
+    life = lives.reduce(add, {}); months = {}; openCount = null; dashboard(); if (first) syncSheet();
     if (listReady && plain(filters())) { total = life.total || 0; pager(); }
   }, loadError));
+}
+let statsReady = false, asleep = false;
+function sleep() {
+  if (asleep) return;
+  asleep = true; feed.pause(); statStops.forEach(stop => stop()); statStops = [];
+}
+async function wake() {
+  if (!asleep) return;
+  asleep = false; watchStats();
+  if (await feed.resume()) { memo.clear(); openCount = null; drawLatest(); dashboard(); if (listReady && !page) { cursors = [[]]; load(); } }
+  if (!sheetOk) syncSheet();
 }
 // har read project mein usi email/password se login; reload par saved session chalta hai
 async function connectSources(email, pass) {
@@ -159,7 +179,7 @@ document.querySelector("nav").onclick = async e => {
 };
 
 /* ---------- Google Sheet: sirf naya feedback bhejo ---------- */
-let syncing = false, again = false;
+let syncing = null, sheetRows = [], sheetFull = false, sheetOk = false;
 async function sendToSheet(rows) {
   // Content-Type header jaan-boojhkar nahi: Apps Script preflight request nahi leta
   const res = await fetch(sheet.sheetUrl, { method: "POST", body: JSON.stringify({ key: sheet.sheetKey, rows }) });
@@ -167,30 +187,43 @@ async function sendToSheet(rows) {
   if (!out.ok) throw new Error(out.error);
   return out;
 }
-async function syncSheet() {
+// rows: abhi aaya naya feedback (dobara padhna nahi). rows na ho to Firebase se chhoota hua dhundo
+function syncSheet(rows) {
   if (!sheet?.sheetUrl) return;
   if (missing.length) return sheetStatus("Google Sheet sync is paused until all data loads.", true);
-  if (syncing) { again = true; return; }
-  syncing = true;
+  if (rows) sheetRows.push(...rows); else sheetFull = true;
+  return syncing ||= pushSheet().finally(() => syncing = null);
+}
+const sheetRow = r => ({ id: r.id, time: r.feedback_date.toMillis(), name: r.customer_name, mobile: r.mobile, rating: r.rating,
+  reasons: (r.reasons || []).join(", "), message: r.message, staff: r.staff_name, source: r.source, dob: r.dob, anniversary: r.anniversary });
+async function pushSheet() {
+  let count = 0;
   try {
-    let { last } = await sendToSheet(), count = 0;
-    last = Math.max(last, sheet.since || 0); // nayi Sheet mein sirf badalne ke baad ka
-    for (;;) {
-      const lists = await Promise.all(src.map(s => getDocs(query(collection(s.db, "feedback"), where("feedback_date", ">", Timestamp.fromMillis(last)), orderBy("feedback_date"), limit(100)))));
-      const docs = unique(lists.flatMap(l => l.docs).sort((a, b) => at(a.data()) - at(b.data()))).slice(0, 100);
-      if (!docs.length) break;
-      const out = await sendToSheet(docs.map(x => { const r = x.data(); return {
-        id: x.id, time: r.feedback_date.toMillis(), name: r.customer_name, mobile: r.mobile, rating: r.rating,
-        reasons: (r.reasons || []).join(", "), message: r.message, staff: r.staff_name, source: r.source,
-        dob: r.dob, anniversary: r.anniversary }; }));
-      count += out.saved;
-      if (docs.length < 100 || out.last <= last) break;
-      last = out.last;
+    while (sheetFull || sheetRows.length) {
+      if (sheetFull || !sheetOk) {
+        sheetFull = false; sheetRows = []; sheetOk = false;
+        let { last } = await sendToSheet();
+        last = Math.max(last, sheet.since || 0); // nayi Sheet mein sirf badalne ke baad ka
+        for (;;) {
+          const lists = await Promise.all(src.map(s => getDocs(query(collection(s.db, "feedback"), where("feedback_date", ">", Timestamp.fromMillis(last)), orderBy("feedback_date"), limit(100)))));
+          const docs = unique(lists.flatMap(l => l.docs).sort((a, b) => at(a.data()) - at(b.data()))).slice(0, 100);
+          if (!docs.length) break;
+          const out = await sendToSheet(docs.map(x => sheetRow({ ...x.data(), id: x.id })));
+          count += out.saved;
+          if (docs.length < 100 || out.last <= last) break;
+          last = out.last;
+        }
+        sheetOk = true;
+      } else { // Apps Script ID se dohrav khud rokta hai
+        const list = unique(sheetRows.splice(0).sort((a, b) => at(a) - at(b))).filter(r => at(r) > (sheet.since || 0));
+        for (let i = 0; i < list.length; i += 100) count += (await sendToSheet(list.slice(i, i + 100).map(sheetRow))).saved;
+      }
     }
     sheetStatus(`Google Sheet is up to date${count ? ` (${count} new)` : ""}.`);
-  } catch (x) { console.warn(x); sheetStatus("Google Sheet sync failed: " + x.message, true); }
-  syncing = false;
-  if (again) { again = false; syncSheet(); }
+  } catch (x) {
+    sheetOk = false; sheetFull = false; sheetRows = [];
+    console.warn(x); sheetStatus("Google Sheet sync failed: " + x.message, true);
+  }
 }
 
 /* ---------- dashboard: sirf stats documents ---------- */
@@ -205,7 +238,8 @@ function add(a, b) {
 const at = r => r.feedback_date?.toMillis() || 0;
 // ek ID ek hi baar
 const unique = list => [...new Map(list.map(x => [x.id, x])).values()];
-const month = async id => months[id] ||= (await Promise.all(src.map(s => getDoc(doc(s.db, "stats", id))))).map(x => x.data()).reduce(add, {});
+const month = id => months[id] ||= Promise.all(src.map(s => getDoc(doc(s.db, "stats", id)))).then(list => list.map(x => x.data()).reduce(add, {}),
+  x => { delete months[id]; throw x; });
 function bar(label, value, max, text) {
   return `<div class="line"><span>${esc(label)}</span><div class="bar"><i style="width:${max ? value / max * 100 : 0}%"></i></div><span>${text ?? value}</span></div>`;
 }
@@ -257,10 +291,11 @@ function beep() {
     o.connect(g).connect(audio.destination); o.start(audio.currentTime + t); o.stop(audio.currentTime + t + .15); });
 }
 // sirf naya aaya feedback (feed.js sunta hai)
-function newFeedback(fresh) {
+function newFeedback(fresh, gap) {
   if (!fresh.length) return;
   memo.clear(); openCount = null; months = {};
-  extra.sync(); slide = 0; drawLatest();
+  // bahut zyada ek saath aaye (gap) to Firebase se poora milao
+  extra.sync(gap ? null : fresh); syncSheet(gap ? null : fresh); slide = 0; drawLatest();
   const bad = fresh.filter(r => r.rating < 4).sort((a, b) => at(b) - at(a));
   if (bad.length) {
     const r = bad[0];
@@ -573,15 +608,40 @@ function fillTables() {
   $("tableBox").classList.toggle("hide", !n);
   $("tableSel").innerHTML = `<option value="">Common QR (no table)</option>` + [...Array(n)].map((_, i) => `<option value="${i + 1}">Table ${i + 1}</option>`).join("");
   if (now <= n) $("tableSel").value = now || "";
+  // admin ke diye stand designs: "Print all tables" inhi mein chhapta hai
+  const mine = STANDS.filter(s => sheet?.stands?.includes(s.id)), was = $("tableDesign").value;
+  $("tableDesign").innerHTML = mine.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("") + `<option value="">Simple QR</option>`;
+  if (mine.some(s => s.id === was) || (was === "" && $("tableDesign").dataset.picked)) $("tableDesign").value = was;
+  $("tableDesign").closest("label").classList.toggle("hide", !mine.length);
 }
 function drawQr() {
   fillTables(); paintQr();
 }
 $("tableSel").onchange = () => paintQr();
-$("printTables").onclick = () => {
-  const w = window.open(""); if (!w) return alert("Allow pop-ups to print.");
-  const pages = [...Array(cfg.tables || 0)].map((_, i) => `<div style="page-break-after:always;text-align:center;font-family:sans-serif"><h1>${esc(cfg.businessName)}</h1><h2>Table ${i + 1}</h2><img src="${bigQr(i + 1)}" style="width:80mm"><p>Scan to share your feedback</p><small>Powered by RestoFeed</small></div>`).join("");
-  w.document.write(`<body>${pages}</body>`); w.document.close(); setTimeout(() => w.print(), 400);
+$("tableDesign").onchange = e => { e.target.dataset.picked = 1; };
+$("printTables").onclick = async e => {
+  const w = window.open(""); if (!w) return alert("Allow pop-ups to print."); // click ke turant baad hi khul sakta hai
+  const id = $("tableDesign").value, total = cfg.tables || 0, btn = e.currentTarget, label = btn.textContent;
+  if (!id) {
+    const pages = [...Array(total)].map((_, i) => `<div style="page-break-after:always;text-align:center;font-family:sans-serif"><h1>${esc(cfg.businessName)}</h1><h2>Table ${i + 1}</h2><img src="${bigQr(i + 1)}" style="width:80mm"><p>Scan to share your feedback</p><small>Powered by <b style="color:#021E42">Resto</b><b style="color:#02B282">Feed</b></small></div>`).join("");
+    w.document.write(`<body>${pages}</body>`); w.document.close(); setTimeout(() => w.print(), 400);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const pages = [];
+    for (let t = 1; t <= total; t++) { // ek-ek karke, taaki phone atke nahi
+      if (w.closed) return;
+      btn.textContent = w.document.body.textContent = `Making table ${t} of ${total}...`;
+      pages.push(await png(id, { name: cfg.businessName, logo: cfg.logo, qr: bigQr(t), table: t }));
+    }
+    w.document.open();
+    w.document.write(`<style>@page{size:100mm 150mm;margin:0}body{margin:0}img{width:100mm;height:150mm;display:block;break-after:page}img:last-child{break-after:auto}</style>${pages.map(p => `<img src="${p}">`).join("")}`);
+    w.document.close();
+    await Promise.all([...w.document.images].map(i => i.decode().catch(() => {})));
+    w.print();
+  } catch (x) { w.close(); alert("Could not make the design: " + (x.message || "please try again.")); }
+  finally { btn.disabled = false; btn.textContent = label; }
 };
 function paintQr() {
   $("qrNote").textContent = isOpen(license) ? "Customers scan this code to share feedback." : "The form is closed right now, so scanning this code will not accept feedback.";
@@ -631,4 +691,4 @@ $("qrList").onclick = e => { const a = e.target.dataset.a; if (!a) return;
   const img = c.toDataURL();
   if (a === "dl") return Object.assign(document.createElement("a"), { href: img, download: "qr-" + qrTitle().replace(/[^\p{L}\p{N}]+/gu, "-") + ".png" }).click();
   const w = window.open(""); if (!w) return alert("Allow pop-ups to print.");
-  w.document.write(`<body style="text-align:center;font-family:sans-serif"><h1>${esc(qrTitle())}</h1><h2>Scan to share your feedback</h2><img src="${img}" onload="print()"><p>Powered by RestoFeed</p></body>`); w.document.close(); };
+  w.document.write(`<body style="text-align:center;font-family:sans-serif"><h1>${esc(qrTitle())}</h1><h2>Scan to share your feedback</h2><img src="${img}" onload="print()"><p>Powered by <b style="color:#021E42">Resto</b><b style="color:#02B282">Feed</b></p></body>`); w.document.close(); };
